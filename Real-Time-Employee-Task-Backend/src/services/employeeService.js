@@ -2,7 +2,8 @@ const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const { db } = require('./firebaseService');
 const { sendOTPEmail } = require('./emailService');
-const createError = require('../utils/createError')
+const createError = require('../utils/createError');
+const generateTokens = require('../utils/generatedToken');
 const setupAccount = async (employeeId, password) => {
   const getEmployeeById = await db.collection("employees").doc(employeeId).get();
   if (!getEmployeeById.exists) {
@@ -10,6 +11,9 @@ const setupAccount = async (employeeId, password) => {
   }
   if (getEmployeeById.data().isSetup) {
     throw createError(400, "Employee has been exist");
+  }
+  if(Date.now() > getEmployeeById.data().setupExpiresAt) {
+    throw createError(410, "setup link has expired")
   }
   const hashedPassword = await bcrypt.hash(password, 10);
 
@@ -19,6 +23,27 @@ const setupAccount = async (employeeId, password) => {
   });
   return { success: true };
 };
+
+const checkExpireLink = async (employeeId) => {
+  const doc = await db.collection("employees").doc(employeeId).get()
+  if (!doc.exists) throw createError(404, "Employee not found");
+  if (doc.data().isSetup) throw createError(404, "Employe already set up");
+  if (Date.now() > doc.data().setupExpiresAt) {
+    throw createError(410, "setup link has expired")
+  }
+  return { success: true };
+}
+
+const getNewAccessTokenByRefreshToken = async (refreshToken) => {
+  const decoded = jwt.verify(refreshToken, process.env.JWT_REFRESH_SECRET)
+  const doc = await db.collection("employees").doc(decoded.id).get()
+  if (!doc.exists) throw createError(401, "Employee Not found")
+  const { accessToken, refreshToken: newRefreshToken } = generateTokens({
+    id: decoded.id, email: decoded.email, role: "employee"
+  })
+
+  return { success: true, accessToken, refreshToken: newRefreshToken }
+}
 
 const loginEmail = async (email) => {
   const checkEmployeeByEmail = await db
@@ -42,7 +67,6 @@ const loginEmail = async (email) => {
 };
 
 const loginWithPassword = async (email, password) => {
-  console.log(email, password)
   const checkEmployeeByEmail = await db.collection("employees").where("email", "==", email).limit(1).get()
   if (checkEmployeeByEmail.empty) {
     throw createError(404, "Email not found");
@@ -55,14 +79,10 @@ const loginWithPassword = async (email, password) => {
   if (!checkPassword) {
     throw createError(401, "Incorrect password");
   }
-
-  const token = jwt.sign(
-    { id: employee.id, email, role: "employee" },
-    process.env.JWT_SECRET,
-    { expiresIn: "7d" },
-  );
-  console.log(token)
-  return { success: true, token };
+  const { accessToken, refreshToken } = generateTokens({
+    id: employee.id, email, role: "employee"
+  })
+  return { success: true, accessToken, refreshToken };
 }
 
 const validateAccessCode = async (email, accessCode) => {
@@ -77,19 +97,14 @@ const validateAccessCode = async (email, accessCode) => {
   }
 
   const employee = checkEmployeeByEmail.docs[0];
-
-  if (employee.data().accessCode !== accessCode) {
+  if (data.accessCode !== accessCode) {
     throw createError(400, "Not matching access code");
   }
   await db.collection("employees").doc(employee.id).update({ accessCode: "" });
-
-  const token = jwt.sign(
-    { id: employee.id, email, role: "employee" },
-    process.env.JWT_SECRET,
-    { expiresIn: "7d" },
-  );
-
-  return { success: true, token };
+  const { accessToken, refreshToken } = generateTokens({
+    id: employee.id, email, role: "employee"
+  })
+  return { success: true, accessToken, refreshToken };
 };
 
 const getProfile = async (userId) => {
@@ -118,6 +133,8 @@ module.exports = {
   loginEmail,
   validateAccessCode,
   getProfile,
+  getNewAccessTokenByRefreshToken,
   updateProfile,
-  loginWithPassword
+  loginWithPassword,
+  checkExpireLink
 };

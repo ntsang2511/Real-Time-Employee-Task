@@ -4,14 +4,16 @@ const http = require("http");
 const { Server } = require("socket.io");
 const cors = require("cors");
 const { db, FieldValue } = require("./src/services/firebaseService");
-const { initSocket } = require("./src/socket")
+const { initSocket } = require("./src/socket");
+const cookieParser = require("cookie-parser");
 const app = express();
 const server = http.createServer(app);
 
 initSocket(server)
 
-app.use(cors({ origin: process.env.CLIENT_URL || "http://localhost:5173" }));
+app.use(cors({ origin: process.env.CLIENT_URL || "http://localhost:5173", credentials: true }));
 app.use(express.json());
+app.use(cookieParser())
 
 app.use("/api/owner", require("./src/routes/owner"));
 app.use("/api/employee", require("./src/routes/employee"));

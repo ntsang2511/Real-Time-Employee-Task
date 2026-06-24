@@ -1,19 +1,27 @@
-const jwt = require('jsonwebtoken');
-const { db } = require('./firebaseService');
-const { sendSMS } = require('./smsService');
-const { sendSetupEmail } = require('./emailService');
-const createError = require('../utils/createError')
+const jwt = require("jsonwebtoken");
+const { db } = require("./firebaseService");
+const { sendSMS } = require("./smsService");
+const { sendSetupEmail } = require("./emailService");
+const createError = require("../utils/createError");
+const generateTokens = require("../utils/generatedToken");
+const crypto = require("crypto");
 const createAccessCodeOwner = async (phoneNumber) => {
-  const acccessCode = Math.floor(100000 + Math.random() * 900000).toString();
-  const getOwnerByPhone = db.collection("owners").doc(phoneNumber)
-  const checkOwner = await getOwnerByPhone.get()
-  if(checkOwner.exists && checkOwner.data().updatedAt) {
-    const timeLeft = Date.now() - checkOwner.data().updatedAt;
+  const getOwnerByPhone = db.collection("owners").doc(phoneNumber);
+  const checkOwner = await getOwnerByPhone.get();
+  if (!checkOwner.exists) {
+    throw createError(403, "This phone number is not registered as an owner")
+  }
+  const data = checkOwner.data()
+  if (data.accessCode && data.accessCode !== "" && data.updatedAt) {
+    const timeLeft = Date.now() - data.updatedAt;
     if (timeLeft < 60000) {
       throw createError(429, "Please wait new access code")
     }
   }
-  await db.collection("owners")
+  const acccessCode = crypto.randomInt(0, 1000000).toString().padStart(6, "0");
+  console.log(acccessCode);
+  await db
+    .collection("owners")
     .doc(phoneNumber)
     .set({ accessCode: acccessCode, updatedAt: Date.now() }, { merge: true });
   await sendSMS(phoneNumber, `Your access code: ${acccessCode}`);
@@ -22,58 +30,80 @@ const createAccessCodeOwner = async (phoneNumber) => {
 
 const validateAccessCodeOwner = async (phoneNumber, accessCode) => {
   const getOwnerByPhone = await db.collection("owners").doc(phoneNumber).get();
-  if (!getOwnerByPhone.exists || getOwnerByPhone.data().accessCode !== accessCode) {
-    throw createError(400, "Access code not matching")
+  if (
+    !getOwnerByPhone.exists ||
+    getOwnerByPhone.data().accessCode !== accessCode
+  ) {
+    throw createError(400, "Access code not matching");
   }
-  const isExpire = Date.now() - getOwnerByPhone.data().updatedAt > 5 * 60 * 1000
-  if(isExpire) {
-    throw createError(400, "Access code is expire, please enter new code")
+  const isExpire =
+    Date.now() - getOwnerByPhone.data().updatedAt > 5 * 60 * 1000;
+  if (isExpire) {
+    throw createError(400, "Access code is expire, please enter new code");
   }
   await db.collection("owners").doc(phoneNumber).update({ accessCode: "" });
+  const { accessToken, refreshToken } = generateTokens({
+    phoneNumber,
+    role: "owner",
+  });
+  return { success: true, accessToken, refreshToken };
+};
 
-  const token = jwt.sign(
-    { phoneNumber, role: "owner" },
-    process.env.JWT_SECRET,
-    { expiresIn: "7d" },
-  );
-  return { success: true, token };
+const getNewAccessTokenByRefreshToken = async (refreshToken) => {
+  const decoded = jwt.verify(refreshToken, process.env.JWT_REFRESH_SECRET);
+  const doc = await db.collection("owners").doc(decoded.phoneNumber).get();
+  if (!doc.exists) throw createError(401, "Owner not found");
+  const { accessToken, refreshToken: newRefreshToken } = generateTokens({
+    phoneNumber: decoded.phoneNumber,
+    role: "owner",
+  });
+  return { success: true, accessToken, refreshToken: newRefreshToken };
 };
 
 const ownerGetAllEmployee = async () => {
   const getEmployee = await db.collection("employees").get();
-  return getEmployee.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+  return getEmployee.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
 };
 
 const ownerGetEmployeeById = async (employeeId) => {
-  const getEmployeeId = await db.collection("employees").doc(employeeId).get()
-  return getEmployeeId.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+  const getEmployeeId = await db.collection("employees").doc(employeeId).get();
+  return getEmployeeId.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
 };
 
 const createEmployeeByOwner = async (name, email, department, phone, role) => {
-  const isExistEmail = await db.collection("employees").where("email", '==', email).limit(1).get()
-  if(!isExistEmail.empty) {
-    throw createError(409, "This email have been use by another employee")
+  const isExistEmail = await db
+    .collection("employees")
+    .where("email", "==", email)
+    .limit(1)
+    .get();
+  if (!isExistEmail.empty) {
+    throw createError(409, "This email have been use by another employee");
   }
   const createdEmployee = await db.collection("employees").add({
     name,
     email: email.toLowerCase(),
     department,
     phone,
-    role: role || 'Employee',
+    role: role || "Employee",
     isSetup: false,
+    setupExpireAt: Date.now() + 30 * 60 * 1000,
     createdAt: Date.now(),
   });
   const setupLink = `${process.env.CLIENT_URL}/employee/setup?token=${createdEmployee.id}`;
   await sendSetupEmail(email, setupLink);
   return { success: true, employeeId: createdEmployee.id };
 };
-const updateEmployeeByOwner = async (id, name, email, department, phone, role) => {
-  const getEmployeeById = await db.collection('employees').doc(id).get()
-  if(!getEmployeeById.exists) {
-    throw createError(404, "Not found employee")
-  }
-  if (getEmployeeById.data().isSetup && email !== getEmployeeById.data().email) {
-    throw createError(400, "Can not change your email when already setup account")
+const updateEmployeeByOwner = async (
+  id,
+  name,
+  email,
+  department,
+  phone,
+  role,
+) => {
+  const getEmployeeById = await db.collection("employees").doc(id).get();
+  if (!getEmployeeById.exists) {
+    throw createError(404, "Not found employee");
   }
   await db
     .collection("employees")
@@ -88,7 +118,9 @@ const OwnerdeleteEmployee = async (id) => {
 };
 const setEmployeeSchedule = async (id, schedule) => {
   const getEmployeeById = await db.collection("employees").doc(id).get();
-  const activeDays = Object.entries(schedule).filter(([, value]) => value.active);
+  const activeDays = Object.entries(schedule).filter(
+    ([, value]) => value.active,
+  );
   if (!getEmployeeById.exists) {
     throw createError(404, "Not found employee");
   }
@@ -104,7 +136,10 @@ const setEmployeeSchedule = async (id, schedule) => {
     }
 
     if (dayValue.startTime >= dayValue.endTime) {
-      throw createError(400, `Start time must be before end time for ${dayName}`);
+      throw createError(
+        400,
+        `Start time must be before end time for ${dayName}`,
+      );
     }
   }
   await db.collection("employees").doc(id).update({ schedule });
@@ -119,5 +154,6 @@ module.exports = {
   updateEmployeeByOwner,
   OwnerdeleteEmployee,
   ownerGetEmployeeById,
-  setEmployeeSchedule
+  setEmployeeSchedule,
+  getNewAccessTokenByRefreshToken,
 };

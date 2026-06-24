@@ -7,6 +7,16 @@ const getTasksByEmployee = async (employeeId) => {
   return taskByEmployeeId.docs.map(doc => ({ id: doc.id, ...doc.data() }));
 };
 
+const getTasksByEmployeeId = async (employeeId, page = 1, limit = 10) => {
+  const snapshot = await db.collection('tasks')
+    .where('employeeId', '==', employeeId)
+    .get()
+  const all = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))
+  const total = all.length
+  const data = all.slice((page - 1) * limit, page * limit)
+  return { data, total, totalPages: Math.ceil(total / limit) }
+}
+
 const markTaskDone = async (taskId, employeeId) => {
   const taskById = await db.collection('tasks').doc(taskId).get();
   if (!taskById.exists) {
@@ -30,4 +40,4 @@ const createTask = async (title, description, priority, employeeId) => {
   return { success: true, taskId: newTask.id };
 };
 
-module.exports = { getTasksByEmployee, markTaskDone, createTask };
+module.exports = { getTasksByEmployee, markTaskDone, createTask, getTasksByEmployeeId };

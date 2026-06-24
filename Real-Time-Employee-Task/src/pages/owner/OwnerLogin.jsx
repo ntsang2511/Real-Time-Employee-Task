@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { sendOwnerOTP, verifyOwnerOTP } from '../../services/ownerApi'
-
+import { setOwnerAccessToken } from '../../services/axiosClient'
 export default function OwnerLogin() {
   const [step, setStep] = useState(1)
-  const [phoneNumber, setPhoneNumber] = useState('')
+  const [phoneNumber, setPhoneNumber] = useState('+84')
   const [accessCode, setAccessCode] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -28,7 +28,7 @@ export default function OwnerLogin() {
     setError('')
     try {
       const { data } = await verifyOwnerOTP(phoneNumber, accessCode)
-      localStorage.setItem('owner_token', data.token)
+      setOwnerAccessToken(data.accessToken)
       localStorage.setItem('owner_phone', phoneNumber)
       navigate('/owner/dashboard')
     } catch {
@@ -36,6 +36,11 @@ export default function OwnerLogin() {
     } finally {
       setLoading(false)
     }
+  }
+
+  const handleOnChangeNumber = (e) => {
+    if(!e.target.value.startsWith('+84')) return
+    setPhoneNumber(e.target.value)
   }
 
   return (
@@ -57,7 +62,7 @@ export default function OwnerLogin() {
               type="tel"
               placeholder="+84xxxxxxxxx"
               value={phoneNumber}
-              onChange={(e) => setPhoneNumber(e.target.value)}
+              onChange={handleOnChangeNumber}
               onKeyDown={(e) => e.key === 'Enter' && handleSendOTP()}
               className="w-full border border-gray-300 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 mb-4"
             />

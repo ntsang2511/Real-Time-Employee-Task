@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useSearchParams, useNavigate } from 'react-router-dom'
-import { setupAccount } from '../../services/employeeApi'
+import { checkSetupToken, setupAccount } from '../../services/employeeApi'
 
 export default function EmployeeSetup() {
   const [searchParams] = useSearchParams()
@@ -25,6 +25,19 @@ export default function EmployeeSetup() {
       setLoading(false)
     }
   }
+   useEffect(() => {
+    if (!employeeId) return
+    const checkSetupValid = async () => {
+    try {
+      await checkSetupToken(employeeId)
+    } catch (err) {
+      if (err.response?.status === 410 || err.response?.status === 400) {
+        navigate('/employee/login')
+      }
+    }
+  }
+  checkSetupValid()
+  })
   if (!employeeId) {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center">

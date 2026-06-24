@@ -5,12 +5,15 @@ import {
   createEmployee,
   updateEmployee,
   deleteEmployee,
+  logoutOwnerApi,
 } from "../../services/ownerApi";
 import EmployeeForm from "../../components/EmployeeForm";
 import ChatBox from "../../components/ChatBox";
 import ConfirmModal from "../../components/ConfirmModal";
 import TaskForm from "../../components/TaskForm";
 import ScheduleForm from "../../components/ScheduleForm";
+import { setOwnerAccessToken } from "../../services/axiosClient";
+import EmployeeTasksModal from "../../components/EmployeeTaskModal";
 export default function OwnerDashboard() {
   const [employees, setEmployees] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -21,6 +24,7 @@ export default function OwnerDashboard() {
   const [deleting, setDeleting] = useState(false);
   const [scheduleTarget, setScheduleTarget] = useState(null);
   const [taskTarget, setTaskTarget] = useState(null);
+  const [taskViewTarget, setTaskViewTarget] = useState(null);
   const navigate = useNavigate();
 
   const fetchEmployees = async () => {
@@ -55,7 +59,7 @@ export default function OwnerDashboard() {
     };
   }, []);
 
-  const handleDelete = async (id) => {
+  const handleDelete = async () => {
     setDeleting(true);
     try {
       await deleteEmployee(deleteTarget.id);
@@ -82,8 +86,9 @@ export default function OwnerDashboard() {
     }
   };
 
-  const handleLogout = () => {
-    localStorage.removeItem("owner_token");
+  const handleLogout = async () => {
+    await logoutOwnerApi();
+    setOwnerAccessToken(null);
     navigate("/owner/login");
   };
 
@@ -226,6 +231,12 @@ export default function OwnerDashboard() {
                           Assign Task
                         </button>
                         <button
+                          onClick={() => setTaskViewTarget(emp)}
+                          className="text-indigo-600 hover:underline text-sm"
+                        >
+                          Tasks
+                        </button>
+                        <button
                           onClick={() => setScheduleTarget(emp)}
                           className="text-purple-600 hover:underline text-sm"
                         >
@@ -294,6 +305,12 @@ export default function OwnerDashboard() {
             setScheduleTarget(null);
             fetchEmployees();
           }}
+        />
+      )}
+      {taskViewTarget && (
+        <EmployeeTasksModal
+          employee={taskViewTarget}
+          onClose={() => setTaskViewTarget(null)}
         />
       )}
     </div>

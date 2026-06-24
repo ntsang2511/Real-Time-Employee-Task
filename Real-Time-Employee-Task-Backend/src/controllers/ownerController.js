@@ -1,6 +1,7 @@
 const ownerService = require('../services/ownerService');
 const { getIO } = require('../socket')
 const validator = require("validator");
+const { setRefreshTokenCookie, clearRefreshTokenCookie } = require('../utils/cookieHelper');
 const createAccessCodeForOwner = async (req, res) => {
   const { phoneNumber } = req.body;
   if (!phoneNumber) {
@@ -25,7 +26,9 @@ const validateAccessCodeForOwner = async (req, res) => {
   }
   try {
     const isAccess = await ownerService.validateAccessCodeOwner(phoneNumber, accessCode);
-    res.json(isAccess);
+    console.log(isAccess)
+    setRefreshTokenCookie(res, isAccess.refreshToken, 'owner')
+    res.json({ success: true, accessToken: isAccess.accessToken });
   } catch (err) {
     if (err.status) {
       return res.status(err.status).json({ message: err.message });
@@ -34,6 +37,23 @@ const validateAccessCodeForOwner = async (req, res) => {
     res.status(500).json({ message: "Server error" });
   }
 };
+
+const getNewAccessTokenByRefreshToken = async (req, res) => {
+  const refreshToken = req.cookies['owner_refresh_token']
+  if (!refreshToken) {
+    return res.status(401).json({ message: "No refresh token" })
+  }
+  try {
+    const result = await ownerService.getNewAccessTokenByRefreshToken(refreshToken)
+    setRefreshTokenCookie(res, result.refreshToken, 'owner')
+    res.json({ success: true, accessToken: result.accessToken })
+  } catch (err) {
+    if (err.status) {
+      return res.status(err.status).json({ message: err.message });
+    }
+    return res.status(401).json({ message: "Invalid refresh token" })
+  }
+}
 
 const OwnerlistEmployees = async (req, res) => {
   try {
@@ -92,6 +112,9 @@ const updateEmployeeByOwner = async (req, res) => {
 const deleteEmployeeByOwner = async (req, res) => {
   try {
     const deleteEmployee = await ownerService.OwnerdeleteEmployee(req.params.id);
+
+    const io = getIO()
+    io.to(`employee_${req.params.id}`).emit('account_deleted')
     res.json(deleteEmployee);
   } catch (error) {
     console.log("delete erorr: ", error);
@@ -114,14 +137,20 @@ const setEmployeeSchedule = async (req, res) => {
     res.status(500).json({ message: "Failed to set schedule" });
   }
 };
+const logoutOwner = (req,res) => {
+  clearRefreshTokenCookie(res, 'owner')
+  res.json({ success: true })
+}
 
 module.exports = {
   createAccessCodeForOwner,
   validateAccessCodeForOwner,
   OwnerlistEmployees,
   createEmployeeByOwner,
+  logoutOwner,
   updateEmployeeByOwner,
   deleteEmployeeByOwner,
   setEmployeeSchedule,
+  getNewAccessTokenByRefreshToken,
   OwnerGetEmployeeById
 };

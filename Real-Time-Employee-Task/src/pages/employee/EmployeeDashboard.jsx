@@ -6,10 +6,12 @@ import {
 } from "../../services/taskApi";
 import {
   getProfile,
+  logoutEmployee,
   updateProfile,
 } from "../../services/employeeApi"
 import socket from "../../services/socket";
 import { useNavigate } from "react-router-dom";
+import { setEmployeeAccessToken } from "../../services/axiosClient";
 const PRIORITY_STYLES = {
   high: "bg-red-50 text-red-600",
   medium: "bg-yellow-50 text-yellow-600",
@@ -69,9 +71,15 @@ export default function EmployeeDashboard() {
       setProfile((prev) => ({ ...prev, schedule: newSchedule }));
     });
 
+    socket.on('account_deleted', () => {
+      localStorage.removeItem("employee_token")
+      navigate("/employee/login?reason=deleted")
+    })
+
     return () => {
       socket.off("new_task");
       socket.off("schedule_updated");
+      socket.off('account_deleted')
     };
   }, [profile?.id]);
 
@@ -108,8 +116,9 @@ export default function EmployeeDashboard() {
   const pendingTasks = tasks.filter((t) => t.status === "pending");
   const doneTasks = tasks.filter((t) => t.status === "done");
 
-  const handleLogout = () => {
-    localStorage.removeItem("employee_token");
+  const handleLogout = async () => {
+    await logoutEmployee()
+    setEmployeeAccessToken(null)
     navigate("/employee/login");
   };
 
